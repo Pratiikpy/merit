@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity 0.8.24; // F-15
 
 interface IERC20 {
     function transferFrom(address from, address to, uint256 amount) external returns (bool);
@@ -72,8 +72,8 @@ contract Insurance {
         policies[policyId] = Policy(msg.sender, underwriter, premium, coverage, State.Bound);
         emit Bound(policyId, msg.sender, underwriter, premium, coverage);
         if (premium > 0) {
+            poolOf[underwriter] += premium; // premium is the underwriter's yield // F-21: effects before interaction
             require(usdc.transferFrom(msg.sender, address(this), premium), "premium failed");
-            poolOf[underwriter] += premium; // premium is the underwriter's yield
         }
     }
 

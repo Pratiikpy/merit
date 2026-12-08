@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity 0.8.24; // F-15
 
 import {IACPHook} from "./interfaces/IACPHook.sol";
 
@@ -43,6 +43,8 @@ contract MeritJob {
     IERC20 public immutable usdc;
     uint256 public nextId = 1;
     mapping(uint256 => Job) public jobs;
+
+    uint256 internal constant HOOK_GAS_REJECT = 100_000; // F-05
 
     uint256 private _lock = 1;
 
@@ -96,7 +98,7 @@ contract MeritJob {
     }
 
     /// @notice Client may (re)assign the provider while the job is still Open.
-    function setProvider(uint256 jobId, address provider_) external {
+    function setProvider(uint256 jobId, address provider_) external nonReentrant { // F-01
         Job storage j = jobs[jobId];
         if (msg.sender != j.client) revert NotClient();
         if (j.status != JobStatus.Open) revert BadState();
@@ -105,7 +107,7 @@ contract MeritJob {
     }
 
     /// @notice Provider sets the job price (ERC-8183: the provider quotes the budget) while Open.
-    function setBudget(uint256 jobId, uint256 amount, bytes calldata optParams) external {
+    function setBudget(uint256 jobId, uint256 amount, bytes calldata optParams) external nonReentrant { // F-01
         Job storage j = jobs[jobId];
         if (msg.sender != j.provider) revert NotProvider();
         if (j.status != JobStatus.Open) revert BadState();
@@ -122,8 +124,8 @@ contract MeritJob {
         if (msg.sender != j.client) revert NotClient();
         if (j.status != JobStatus.Open) revert BadState();
         if (j.budget == 0) revert ZeroBudget();
-        uint256 amount = j.budget;
         _before(jobId, j.hook, optParams);
+        uint256 amount = j.budget; // F-01: read budget after the hook returns
         j.status = JobStatus.Funded; // effects before interaction
         emit JobFunded(jobId, msg.sender, amount);
         require(usdc.transferFrom(msg.sender, address(this), amount), "transferFrom failed");
@@ -164,12 +166,12 @@ contract MeritJob {
         if (j.status != JobStatus.Submitted) revert BadState();
         uint256 amount = j.budget;
         address client = j.client;
-        _before(jobId, j.hook, optParams);
+        _beforeSoft(jobId, j.hook, optParams); // F-05
         j.status = JobStatus.Rejected;
         emit JobRejected(jobId, msg.sender, reason);
         emit Refunded(jobId, client, amount);
         require(usdc.transfer(client, amount), "transfer failed");
-        _after(jobId, j.hook, optParams);
+        _afterSoft(jobId, j.hook, optParams); // F-05
     }
 
     /// @notice Client reclaims escrow on a funded-but-unresolved job once it has expired.
@@ -187,6 +189,20 @@ contract MeritJob {
 
     function getJob(uint256 jobId) external view returns (Job memory) {
         return jobs[jobId];
+    }
+
+    // F-05: rejection notifications are gas-capped and best-effort.
+    function _beforeSoft(uint256 jobId, address hook, bytes calldata data) internal {
+        if (hook.code.length != 0) { // F-05: a non-contract hook must not block the refund either
+            try IACPHook(hook).beforeAction{gas: HOOK_GAS_REJECT}(jobId, msg.sig, data) {} catch {}
+        }
+    }
+
+    // F-05: rejection notifications are gas-capped and best-effort.
+    function _afterSoft(uint256 jobId, address hook, bytes calldata data) internal {
+        if (hook.code.length != 0) { // F-05: a non-contract hook must not block the refund either
+            try IACPHook(hook).afterAction{gas: HOOK_GAS_REJECT}(jobId, msg.sig, data) {} catch {}
+        }
     }
 
     function _before(uint256 jobId, address hook, bytes calldata data) internal {

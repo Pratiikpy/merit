@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity 0.8.24; // F-15
 
 /// @dev Minimal ERC-165 — the subset MeritJob/MeritVerificationHook need.
 interface IERC165 {

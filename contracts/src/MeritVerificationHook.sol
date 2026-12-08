@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity 0.8.24; // F-15
 
 import {IACPHook, IERC165} from "./interfaces/IACPHook.sol";
 
